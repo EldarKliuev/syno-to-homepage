@@ -1,126 +1,70 @@
-# Synology API Proxy
+# syno-to-homepage
 
-FastAPI-based proxy for Synology File Station and Virtualization APIs with authentication through SYNO.API.Auth.
+Small FastAPI service that reads data from a Synology NAS and exposes it as simple JSON, so a [Homepage](https://gethomepage.dev) dashboard can show how many virtual machines are running and how much CPU and RAM they are assigned.
 
-## Features
+## Quick start
 
-- **File Station API**: Complete proxy for file operations (list shares, browse files, search)
-- **Virtualization API**: VM management (list VMs, power on/off, reboot, pause/resume)
-- **Authentication**: Automatic session management with Synology NAS
-- **FastAPI Architecture**: Following pseudo 3-tier architecture pattern
-- **Type Safety**: Full Pydantic schema validation
-- **Async Support**: Built with httpx for async HTTP operations
+```bash
+cp .env.example .env   # set the NAS address, user and password
+docker compose up -d --build
+```
 
-## Quick Start
+The API listens on port 22727. Interactive docs: http://localhost:22727/docs
 
-1. **Install dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+## Homepage widget
 
-2. **Configure environment:**
-   ```bash
-   cp .env.example .env
-   # Edit .env with your Synology NAS details
-   ```
+Add this to `services.yaml`, replacing `HOST` with the address of the machine running the service:
 
-3. **Run the server:**
-   ```bash
-   uvicorn main:app --reload
-   ```
+```yaml
+- Synology:
+    - Virtual machines:
+        widget:
+          type: customapi
+          url: http://HOST:22727/api/v1/virtualization/homepage
+          mappings:
+            - field: data.runningcount
+              label: Running
+            - field: data.runningcpu
+              label: vCPU
+            - field: data.runningram
+              label: RAM
+```
 
-4. **Access the API:**
-   - Interactive docs: http://localhost:8000/docs
-   - ReDoc: http://localhost:8000/redoc
-   - Health check: http://localhost:8000/health
+The endpoint returns totals for running machines only. RAM is passed through in the unit the Synology API reports:
 
-## API Endpoints
+```json
+{"data": {"runningram": 12288, "runningcpu": 6, "runningcount": 3}}
+```
 
-### File Station API (`/api/v1/filestation/`)
+## API
 
-- `POST /login` - Login to Synology NAS
-- `POST /logout` - Logout from session
-- `GET /info` - Get File Station information
-- `GET /shares` - List shared folders
-- `GET /list` - List files in directory
-- `GET /search` - Search for files
+All paths start with `/api/v1`.
 
-### Virtualization API (`/api/v1/virtualization/`)
+| Method | Path | Description |
+|---|---|---|
+| GET | `/virtualization/homepage` | Totals for running VMs |
+| GET | `/virtualization/guests` | All VMs |
+| GET | `/filestation/info` | File Station information |
+| GET | `/filestation/shares` | Shared folders |
+| GET | `/filestation/list` | Files in a folder |
+| GET | `/filestation/search` | File search |
+| POST | `/filestation/login`, `/filestation/logout` | Session check and logout |
 
-- `GET /guests` - List virtual machines
-- `GET /homepage` - Get aggregated VM statistics (running RAM, CPU, count)
+`GET /health` is used by the Docker health check.
 
 ## Configuration
 
-Environment variables in `.env`:
+| Variable | Default | Description |
+|---|---|---|
+| `SYNOLOGY_URL` | required | NAS address, for example `https://192.168.1.100:5001` |
+| `SYNOLOGY_USER` | required | NAS user |
+| `SYNOLOGY_PASSWORD` | required | NAS password |
+| `SYNOLOGY_VERIFY_SSL` | `false` | Verify the NAS certificate |
 
-```bash
-# Synology NAS Configuration
-SYNOLOGY_URL=https://192.168.1.100:5001
-SYNOLOGY_USER=admin
-SYNOLOGY_PASSWORD=your_password_here
-SYNOLOGY_VERIFY_SSL=false
-SYNOLOGY_SESSION_TIMEOUT=3600
+## Security
 
-# Application Configuration
-APP_NAME=Synology API Proxy
-DEBUG=false
-API_V1_PREFIX=/api/v1
-```
+The service has no authentication of its own: anyone who can reach port 22727 can list files and VMs with the configured account. Keep it on a trusted network and use a NAS user with the minimum rights it needs.
 
-## Architecture
+## Stack
 
-The project follows FastAPI best practices with a pseudo 3-tier architecture:
-
-```
-├── api/v1/              # API endpoints (routers)
-├── core/                # Core configurations and dependencies
-├── schema/              # Pydantic models for validation
-├── service/             # Business logic and HTTP client
-└── main.py              # Application entry point
-```
-
-## Authentication
-
-The service automatically handles Synology authentication:
-
-1. Uses environment variables for credentials
-2. Maintains session with automatic renewal
-3. Handles session expiration gracefully
-4. Supports manual login/logout via API
-
-## Error Handling
-
-- Consistent error response format
-- Proper HTTP status codes
-- Synology API error mapping
-- Connection failure handling
-
-## Development
-
-The codebase follows these conventions:
-
-- **Type hints** for all functions
-- **Async/await** patterns
-- **Dependency injection** via FastAPI
-- **Pydantic models** for data validation
-- **Exception handling** with proper HTTP responses
-
-## Example Usage
-
-```python
-import httpx
-
-# List shared folders
-response = httpx.get("http://localhost:8000/api/v1/filestation/shares")
-shares = response.json()
-
-# List VMs
-response = httpx.get("http://localhost:8000/api/v1/virtualization/guests")
-vms = response.json()
-
-# Get homepage stats
-response = httpx.get("http://localhost:8000/api/v1/virtualization/homepage")
-stats = response.json()
-# Returns: {"data": {"runningram": 12288, "runningcpu": 6, "runningcount": 3}}
-```
+Python 3.13, FastAPI, httpx, pydantic-settings, Docker.
